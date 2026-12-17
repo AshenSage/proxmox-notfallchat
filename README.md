@@ -1,18 +1,34 @@
 # MeshChatX für Proxmox VE
 
-**0.1.0-rc4 · Vorabversion** für zwei unabhängige Proxmox-Hosts. Beide Seiten erstellen lokal je einen unprivilegierten Debian-13-Container namens `mesh-chat-x`. Der standortübergreifende Test steht noch aus.
+**0.1.0-rc5 · Vorabversion** für zwei unabhängige Proxmox-Hosts. Jeder Standort erhält einen eigenen unprivilegierten Debian-13-Container mit eigenen Schlüsseln. Lokale Tests ersetzen den noch offenen Internet-Test zwischen den Standorten nicht.
 
 ## Schnellstart
 
-Auf dem gewünschten Proxmox-Knoten die Shell als Administrator öffnen. Vor der Ausführung den Quellcode und den erwarteten SHA-256-Wert über einen vertrauenswürdigen zweiten Kanal prüfen. Der folgende Befehl lädt eine feste Version und prüft sie vor dem Start. Der Installer fragt vor dem Erstellen des Containers nochmals nach.
+**Du hast eine Einladung erhalten?** Deine Seite ist B. Öffne die Shell deines Proxmox-Knotens als Administrator. Du brauchst keine eigene Domain, kein NGINX und normalerweise keine Portweiterleitung. Der folgende Befehl startet eine private Neuinstallation mit DHCP. Prüfe den Quellcode und die erwartete Prüfsumme über einen vertrauenswürdigen zweiten Kanal.
 
 ```bash
-(set -eu; umask 077; mkdir -p /root/mesh-chat-x; cd /root/mesh-chat-x; f=$(mktemp); trap 'rm -f "$f"' EXIT; curl -fsSL --proto '=https' --retry 2 'https://raw.githubusercontent.com/AshenSage/proxmox-notfallchat/3d426927a4098d070d9d0e5025d3cb0fab1b1b0c/install.sh' -o "$f"; echo "e7cf78006d8b95efbc8c456bd214ea8a7055d829bbc7847760be0fdf495d0293  $f" | sha256sum -c -; if [ -e install.sh ]; then cmp -s "$f" install.sh || { echo 'Andere Version vorhanden. Bitte zuerst prüfen.'; exit 1; }; else install -m 700 "$f" install.sh; fi; bash install.sh)
+(set -eu; umask 077; mkdir -p /root/mesh-chat-x; cd /root/mesh-chat-x; f=$(mktemp); trap 'rm -f "$f"' EXIT; curl -fsSL --proto '=https' --retry 2 'https://raw.githubusercontent.com/AshenSage/proxmox-notfallchat/6852ad38ada5f6faccd1c5b0abbd660251eb3e4c/install.sh' -o "$f"; echo "354950a61244beb463bd67228b0a352eea25794e8cd036025b575cebde9e7f1a  $f" | sha256sum -c -; if [ -e install.sh ]; then cmp -s "$f" install.sh || { echo 'Andere Version vorhanden. Bitte zuerst prüfen.'; exit 1; }; else install -m 700 "$f" install.sh; fi; bash install.sh --join)
 ```
 
-Wenn du die Einladung eines Kollegen annimmst, wähle im Assistenten **B**. Dein Router braucht normalerweise keine Portweiterleitung. Schicke dem Kollegen nur deine Verbindungszeile und vergleicht den Prüfwert telefonisch.
+1. Prüfe die angezeigte freie ID, die Netzwerkbrücke und die Speicher. Bei mehreren Optionen kannst du eine Nummer oder den Namen eingeben. Enter übernimmt einen angezeigten Vorschlag. Erst **JA** erstellt den Container.
+2. Bestätige oder ändere den Anzeigenamen. Der Assistent erzeugt ein zufälliges Webpasswort im Container. Nur lokal mit dem angezeigten Befehl ablesen.
+3. Schicke der einladenden Person nur deine komplette Zeile ab `MC1|B|`. Füge ihre Zeile ab `MC1|A|` ein. Darin stehen die Zieladresse und der UDP-Port bereits. Prüfe das angezeigte Ziel mit der anderen Person.
+4. Vergleicht den Prüfwert telefonisch in allen acht Gruppen. Nur bei Übereinstimmung auf beiden Seiten mit `ja` bestätigen. Danach startet der Chat auf B. Öffne die angezeigte lokale HTTPS-Adresse und vergleiche zuerst den Fingerabdruck. Die erste Verbindung kann einige Minuten brauchen.
 
-Der Installer liegt danach unter `/root/mesh-chat-x/install.sh`. Ein erneuter Aufruf mit der bestehenden Container-ID setzt die Einrichtung fort. Die Dateien im Repository enthalten keine vorkonfigurierten Teilnehmer.
+**Du lädst ein?** Verwende auf A diesen Befehl. Er fragt nach dem vollständigen WireGuard-Ziel. Bei `meshx.example.org:51942` lautet der Name `meshx.example.org`. Verwende den tatsächlichen Namen, unter dem dein Router erreichbar ist. Prüfe die Vorschau vor dem Bestätigen.
+
+```bash
+(set -eu; umask 077; mkdir -p /root/mesh-chat-x; cd /root/mesh-chat-x; f=$(mktemp); trap 'rm -f "$f"' EXIT; curl -fsSL --proto '=https' --retry 2 'https://raw.githubusercontent.com/AshenSage/proxmox-notfallchat/6852ad38ada5f6faccd1c5b0abbd660251eb3e4c/install.sh' -o "$f"; echo "354950a61244beb463bd67228b0a352eea25794e8cd036025b575cebde9e7f1a  $f" | sha256sum -c -; if [ -e install.sh ]; then cmp -s "$f" install.sh || { echo 'Andere Version vorhanden. Bitte zuerst prüfen.'; exit 1; }; else install -m 700 "$f" install.sh; fi; bash install.sh --install --role A)
+```
+
+Beide Befehle laden dieselbe feste Version und prüfen SHA-256 vor dem Start. Sie überschreiben keine abweichende Datei. Fortsetzen mit `bash /root/mesh-chat-x/install.sh --resume 123` und der eigenen ID. Zur Erstinstallation mit freier Rollenwahl oder fester IP kannst du die geprüfte Datei auch ohne Argumente ausführen.
+
+| Option beim Anlegen | Wirkung |
+|---|---|
+| `--join` | Einladung annehmen, freie ID, DHCP, privater Modus, automatisch erzeugtes Webpasswort |
+| `--alias 'Mein Chat'` | Vorschlag für den Anzeigenamen im Chat. In der App später änderbar |
+| `--hostname mein-chat` | Optionaler fester Name des Proxmox-Containers. Standard ist `mesh-chat-x` |
+| `--plan --join` | Schnellstart vorab prüfen, ohne einen Gast anzulegen |
 
 ## Was braucht ihr?
 
@@ -22,18 +38,18 @@ Beide brauchen Proxmox VE 9 auf amd64 mit Adminzugang zur Shell des Zielknotens,
 
 **Standort B nimmt die Einladung an.** B braucht ausgehendes UDP zu A und normalerweise keine Routerregel. Die beiden Heimnetze dürfen gleich adressiert sein. Die Tunneladressen 10.203.42.1 und 10.203.42.2 dürfen vor Ort weder im eigenen LAN liegen noch anderweitig benötigt werden.
 
-## Einmal je Standort
+## Einrichtung mit manueller Auswahl
 
-1. Auf beiden Seiten denselben Schnellstart verwenden. Für eine reine Vorprüfung kann man auch nur die geprüfte Datei lokal speichern und `bash install.sh --check` ausführen. Der SHA-256-Wert der Installerdatei lautet `e7cf78006d8b95efbc8c456bd214ea8a7055d829bbc7847760be0fdf495d0293`.
+1. Für die vollständige Auswahl die geprüfte Datei mit `bash install.sh` starten. Für eine reine Vorprüfung kann man auch nur die geprüfte Datei lokal speichern und `bash install.sh --check` ausführen. Der SHA-256-Wert der Installerdatei lautet `354950a61244beb463bd67228b0a352eea25794e8cd036025b575cebde9e7f1a`.
 
-2. Für eine neue Installation Enter drücken. ID, Speicher, Vorlagen und Heimnetz prüfen. Falls mehrere Namen angezeigt werden, den exakten Namen eingeben. DHCP ist voreingestellt. Für eine feste Adresse `f` wählen und eine bereits reservierte IP mit Präfix, Gateway und DNS angeben. Die Zuordnung der Bridge zu einem VLAN muss vor Ort bekannt sein. Bei Unsicherheit abbrechen. Erst **JA** startet die Anlage.
-3. Rolle **A** oder **B** wählen. Nur A gibt den öffentlichen DNS-Namen oder die öffentliche IPv4 ohne Port ein. Anzeigenamen wählen, für den ersten Test mit Enter `privat` auswählen und ein eigenes Webpasswort zweimal verdeckt eingeben. Ein langes, eindeutiges Passwort mit 12 bis 72 UTF-8-Bytes verwenden. Alternativ legt Enter bei der Passwortfrage ein zufälliges Startpasswort im Gast unter `/root/meshchatx-startpasswort` an. Die Konsole zeigt den Befehl zum lokalen Ablesen an. Nach dem Ändern des Passworts die Startdatei im Gast löschen. Sie wird nicht automatisch entfernt.
+2. Für eine neue Installation Enter drücken. ID, Speicher, Vorlagen und Heimnetz prüfen. Bei mehreren Optionen eine Nummer oder den genauen Namen eingeben. DHCP ist voreingestellt. Für eine feste Adresse `f` wählen und eine bereits reservierte IP mit Präfix, Gateway und DNS angeben. Die Zuordnung der Bridge zu einem VLAN muss vor Ort bekannt sein. Bei Unsicherheit abbrechen. Erst **JA** startet die Anlage.
+3. Rolle **A** oder **B** wählen. Nur A gibt den vollständigen öffentlichen DNS-Namen oder die öffentliche IPv4 ein. Der Zusatz `:51942` ist optional. Bei Cloudflare für WireGuard einen DNS-Eintrag ohne HTTP-Proxy verwenden. Kontrolliere das Ziel in der Vorschau. Anzeigenamen wählen, für den ersten Test mit Enter `privat` auswählen und ein eigenes Webpasswort zweimal verdeckt eingeben. Ein langes, eindeutiges Passwort mit 12 bis 72 UTF-8-Bytes verwenden. Alternativ legt Enter bei der Passwortfrage ein zufälliges Startpasswort im Gast unter `/root/meshchatx-startpasswort` an. Die Konsole zeigt den Befehl zum lokalen Ablesen an. Nach dem Ändern des Passworts die Startdatei im Gast löschen. Sie wird nicht automatisch entfernt.
 4. A reserviert die LAN-Adresse seines Containers und leitet am Router ausschliesslich **UDP 51942** an diese Adresse auf demselben Port weiter. Die lokale Weboberfläche, Proxmox und TCP 4242 nicht im Internet freigeben.
 5. A schickt B die ganze Zeile ab `MC1|A|`. B schickt seine Zeile ab `MC1|B|` zurück. Beide fügen die fremde Zeile in den Assistenten ein. Die Zeile enthält den öffentlichen WireGuard-Schlüssel und die Chatadresse. Bei A kommen Endpunkt und Port hinzu. **Private Schlüssel und Passwörter bleiben am jeweiligen Standort.** Die Zeilen vertraulich behandeln.
 6. Den gemeinsamen Prüfwert mit allen acht Vierergruppen telefonisch vergleichen. Nur wenn alles identisch ist, auf beiden Seiten `ja` eingeben. Bei einer Abweichung abbrechen und die Herkunft beider Zeilen prüfen.
 7. Ein bis drei Minuten warten. Im lokalen Test brauchte die erste Pfadbestätigung auf beiden Seiten bis zu knapp zwei Minuten. Die angezeigte eigene HTTPS-Adresse im Heimnetz öffnen. Beim selbst signierten Zertifikat den vollständigen SHA-256-Fingerabdruck mit der Ausgabe im Assistenten vergleichen, bevor ihr euch anmeldet. Die angezeigte **Chatadresse der Gegenstelle** in MeshChatX verwenden und eine neue Nachricht mit passender Antwort austauschen.
 
-A kann sich bereits vor der Kopplung im LAN anmelden. WireGuard wartet dann ohne zugelassene Gegenstelle. B startet den Dienst nach der Bestätigung. Öffentliche Ziele werden erst nach der Kopplung und bewusster Auswahl hinzugefügt. Der Installer verändert keine Routerregeln. Nach der Installation braucht der Chat keinen Zugriff auf GitHub.
+A kann sich bereits vor der Kopplung im LAN anmelden. WireGuard wartet dann ohne zugelassene Gegenstelle. B startet den Dienst nach der Bestätigung. Bei ausdrücklicher Wahl von `parallel` verbindet sich A bereits vor der Kopplung mit öffentlichen Knoten. Vor der Kopplung kann A anstelle der Verbindungszeile auch `privat` oder `parallel` eingeben. B startet mit `--join` immer privat. Für einen eindeutigen Tunneltest beide Seiten auf `privat` stellen. Der Installer verändert keine Routerregeln. Nach der Installation braucht der Chat keinen Zugriff auf GitHub.
 
 ## Bei Unterbrechungen und im Betrieb
 
@@ -56,7 +72,7 @@ Ein erneuter Aufruf für die vorhandene ID behält die Schlüssel. Das Programm 
 | `parallel` | Zusätzlich ausgehende TCP-Verbindungen zu zwei öffentlichen Reticulum-Knoten. Es gibt keine garantierte Bevorzugung eines bestimmten Weges. |
 | `public` | Nur öffentliche Knoten, ohne WireGuard. Erst nach Kopplung als Betriebsart wählbar. |
 
-Die öffentlichen Ziele sind `swiss-rns.cl0ud.ch` und `rns.radical.computer`, jeweils TCP 4242. Verfügbarkeit und Vermittlung sind fremdbestimmt. Bei öffentlicher Nutzung können Alias, Chatadresse und weitere Verbindungsdaten sichtbar werden. Den Modus auf beiden Seiten bewusst wählen. Der Dienst verwaltet seine Reticulum-Konfiguration bei jedem Start neu.
+Die öffentlichen Ziele sind `swiss-rns.cl0ud.ch` und `rns.radical.computer`, jeweils TCP 4242. Verfügbarkeit und Vermittlung sind fremdbestimmt. Bei öffentlicher Nutzung können Alias, Chatadresse und weitere Verbindungsdaten sichtbar werden. Den Modus auf beiden Seiten bewusst wählen. Der Dienst verwaltet seine Reticulum-Konfiguration bei jedem Start neu. Unter **Nachrichten → Ankündigungen** erscheinen empfangene Chatadressen. Ein Eintrag beweist keine aktuelle Erreichbarkeit.
 
 ## Technik und Grenzen
 
