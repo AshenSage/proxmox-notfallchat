@@ -1,7 +1,8 @@
 """Tests for the exact self-contained file. No Proxmox or network needed."""
 from pathlib import Path
 import unittest, base64
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+from types import SimpleNamespace
 text=(Path(__file__).resolve().parent/'install.sh').read_text()
 module={'__name__':'test'}
 exec(compile(text.split("<<'MCX_PYTHON'\n")[1].rsplit('MCX_PYTHON',1)[0],'install.sh','exec'),module)
@@ -10,6 +11,40 @@ ka,kb=[base64.b64encode(bytes([n])*32).decode() for n in [1,2]]
 a=card('A',ka,'1'*32,'relay.example.org')
 b=card('B',kb,'2'*32,'')
 class InstallerTest(unittest.TestCase):
+    def test_join_no_domain(self):
+        args=SimpleNamespace(role='B',lab=False,join=True,alias='Lake Chat')
+        with patch('builtins.input',return_value='') as ask:
+            self.assertEqual(module['identity'](args,'192.168.4.9'),('B','','Lake Chat','privat',''))
+            self.assertEqual(ask.call_count,1)
+            self.assertIn('Anzeigename',ask.call_args.args[0])
+        with patch('builtins.input',side_effect=['bad|name','Other name']):
+            self.assertEqual(module['identity'](args,'192.168.4.9')[2],'Other name')
+    def test_public_target(self):
+        with patch('builtins.input',side_effect=['10.4.1.1','https://a.example.org','a.example.org:80','home.example.org','neu','MeshX.Example.Org:51942','']):
+            self.assertEqual(module['ask_endpoint'](),'meshx.example.org')
+    def test_custom_guest(self):
+        tag='mcx-lab-v2-'+'f'*32+'-lake-host'
+        with patch.dict(module,run=lambda *args:'hostname: lake-host\nunprivileged: 1\ndescription: '+tag):
+            self.assertEqual(module['marker'](200,True,tag)[1],tag)
+            with self.assertRaises(stop):module['marker'](200,False)
+            with self.assertRaises(stop):module['marker'](200,True,'other')
+        with patch.dict(module,run=lambda *args:'hostname: wrong\nunprivileged: 1\ndescription: '+tag):
+            with self.assertRaises(stop):module['marker'](200,True)
+    def test_network_menu(self):
+        with patch('builtins.input',return_value='2'):
+            self.assertEqual(module['pick']('LAN',['v0','v1']),'v1')
+        with patch('builtins.input',return_value=''):
+            self.assertEqual(module['pick']('Platte',['a','b'],default='b'),'b')
+    def test_old_invitation_accepted(self):
+        state=dict(role='B',peer=None,lab=False,mine=b)
+        with patch.dict(module,show=lambda *a:None),patch('builtins.input',side_effect=['bad',a,'ja']),patch.dict(module,guest=Mock()) as m:
+            m['manage'](199,state)
+            m['guest'].assert_called_once_with(199,action='pair',peer=a,confirm=code(b,a))
+    def test_quickstart_confirmation(self):
+        with patch.dict(module,run=lambda *args: self.fail('Write attempted'),inventory=lambda:(101,['lan0'],{'pool':0},{'local':0}),checkid=lambda n:None,template=lambda s:'offline'),patch('os.geteuid',return_value=0),patch('shutil.which',return_value='present'),patch('sys.stdin.isatty',return_value=True),patch('sys.argv',['install.sh','--join','--hostname','lake-host']),patch('builtins.input',return_value='Nein') as q:
+            module['main']()
+            self.assertEqual(q.call_count,1)
+            self.assertIn('JA',q.call_args.args[0])
     def test_symmetric_and_complete(self):
         self.assertEqual(code(a,b),code(b,a))
         for s in [a.replace('relay','chat'),a.replace(ka,base64.b64encode(bytes([9])*32).decode()),a.replace('1'*32,'3'*32)]:

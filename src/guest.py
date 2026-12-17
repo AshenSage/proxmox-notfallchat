@@ -154,7 +154,7 @@ def apply(st,force=False):
     if pubkey()!=parse(st['mine'],lab)[2]: raise ValueError('Lokale Schlüssel stimmen nicht mehr überein.')
     if st['peer']: code(st['mine'],st['peer'],lab)
     priv=bool((role=='A' or st['peer']) and st['mode']!='public')
-    pub=bool(st['peer'] and st['mode']!='privat')
+    pub=bool(st['mode']!='privat' and (st['peer'] or (role=='A' and not lab and st['mode']=='parallel')))
     firewall(role,ip,net,priv,pub)
     ready=False
     if priv:
@@ -253,7 +253,8 @@ def main():
         run('systemctl','enable','--now','meshchatx-link.timer')
         apply(st,True)
     elif x['action']=='mode':
-        if not st['peer'] or x['mode'] not in MODES:raise ValueError('Kopplung oder Modus fehlt.')
+        early=st['role']=='A' and not st['lab'] and x['mode'] in ('privat','parallel')
+        if (not st['peer'] and not early) or x['mode'] not in MODES:raise ValueError('Kopplung oder Modus fehlt.')
         if st['mode']!=x['mode']:run('systemctl','stop','meshchatx')
         st['mode']=x['mode']
         write(STATE,json.dumps(st))

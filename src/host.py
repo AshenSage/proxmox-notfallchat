@@ -4,7 +4,7 @@ from pathlib import Path
 
 FILES=@@FILES@@
 BASE='/opt/meshchatx/'
-BUILD='0.1.0-rc4'
+BUILD='0.1.0-rc5'
 class Stop(Exception): pass
 
 def run(*args,inp='',stream=False,ok=True,timeout=100):
@@ -21,8 +21,10 @@ def pick(title,choices,value=None,default=None):
     if value is None:
         if len(choices)==1:value=choices[0]
         else:
-            print(title+' – '+', '.join(choices))
-            value=input('Auswahl'+(' ['+default+']' if default else '')+' > ').strip() or default
+            print(title+' – '+', '.join(f'{i}) {v}' for i,v in enumerate(choices,1)))
+            value=input('Nummer oder Name'+(' ['+default+']' if default else '')+' > ').strip() or default
+            if value and value not in choices and value.isdecimal() and 1<=int(value)<=len(choices):
+                value=choices[int(value)-1]
     if value not in choices:raise Stop('Unbekannte Auswahl für '+title)
     return value
 
@@ -84,13 +86,63 @@ def manual():
 def guestname(c,lab):
     return f'mcx-lab-{c}' if lab else 'mesh-chat-x'
 
+LABEL=r'[a-z][a-z0-9-]{0,61}[a-z0-9]|[a-z]'
+def alias_ok(value):
+    if not re.fullmatch(r'[\w .-]{1,32}',value) or not value.strip():
+        raise Stop('Anzeigename mit 1 bis 32 Buchstaben, Zahlen, Leerzeichen, Punkt oder Bindestrich wählen.')
+    return value.strip()
+
+def ask_endpoint():
+    print('Du lädst ein. Unter welchem Namen erreicht dich der andere Router per WireGuard?')
+    print('Vollständige öffentliche Adresse, z. B. meshx.example.org oder öffentliche IPv4.')
+    print('UDP 51942 muss an diesen Gast gehen. Der Name muss direkt auf den Anschluss zeigen.')
+    print('Bei Cloudflare nur DNS verwenden. Für diesen Schritt ist kein Webproxy nötig.')
+    while True:
+        raw=input('WireGuard-Ziel für deine Einladung > ').strip().lower()
+        if not raw:raise Stop('Einrichtung pausiert. Zuerst die öffentliche Adresse klären.')
+        try:name=host(raw.removesuffix(':51942').removesuffix('.'))
+        except ValueError:
+            print('Bitte nur den vollständigen DNS-Namen oder die öffentliche IPv4 eingeben. Kein https:// oder Pfad.')
+            continue
+        print(f'Die Gegenseite verbindet sich mit {name}:{PORT} über UDP.')
+        if not input('Stimmt das Ziel? Enter übernimmt, jede andere Eingabe fragt erneut > ').strip():return name
+
+def identity(a,lan):
+    role=pick('A lädt ein, B nimmt eine Einladung an',['A','B'],a.role)
+    if role=='A':
+        endpoint=lan if a.lab else ask_endpoint()
+    else:
+        endpoint=''
+        print('Du nimmst eine Einladung an. Das WireGuard-Ziel steht in der Zeile MC1|A|…')
+        print('Du brauchst dafür keine eigene Domain, keinen Webproxy und normalerweise keine Portfreigabe.')
+    suggested=a.alias or ('Lab-'+role if a.lab else 'MeshChat')
+    if a.lab:
+        alias=alias_ok(suggested)
+    else:
+        while True:
+            try:alias=alias_ok(input(f'Anzeigename, später im Chat änderbar [{suggested}] > ').strip() or suggested)
+            except Stop as e:print(e)
+            else:break
+    if a.join:
+        print('Privater Start mit automatisch erzeugtem Webpasswort. Der Dienst startet nach der Kopplung.')
+        return role,endpoint,alias,'privat',''
+    if a.lab:return role,endpoint,alias,'privat',sys.stdin.readline().rstrip('\n')
+    print('Privat nutzt nur WireGuard. Parallel gibt Alias und Chatadresse an öffentliche Knoten weiter.')
+    if role=='A':print('Bei Parallel beginnt die öffentliche Verbindung sofort, auch vor der Kopplung.')
+    mode=pick('Verbindungswege',['privat','parallel'],default='privat')
+    password=getpass.getpass('Webpasswort (12–72 UTF-8-Bytes, Enter erzeugt ein zufälliges Startpasswort) > ')
+    if password and password!=getpass.getpass('Passwort wiederholen > '):raise Stop('Passwörter sind verschieden.')
+    return role,endpoint,alias,mode,password
+
 def marker(c,lab,expected=None):
     config=run('pct','config',c)
     k=dict(l.split(': ',1) for l in config.splitlines() if ': ' in l)
     kind='lab' if lab else 'node'
     tag=k.get('description','').removesuffix('%0A')
-    if (k.get('unprivileged')!='1' or k.get('hostname')!=guestname(c,lab) or
-        not re.fullmatch('mcx-'+kind+'-v1-[a-f0-9]{32}',tag) or (expected and tag!=expected)
+    custom=re.fullmatch('mcx-'+kind+'-v2-[a-f0-9]{32}-('+LABEL+')',tag)
+    name=custom.group(1) if custom else guestname(c,lab)
+    if (k.get('unprivileged')!='1' or k.get('hostname')!=name or
+        not (custom or re.fullmatch('mcx-'+kind+'-v1-[a-f0-9]{32}',tag)) or (expected and tag!=expected)
         or any(re.match(r'^(mp\d|dev\d|unused|lxc\.|hookscript|net[1-9]|features)',q) for q in k)):
         raise Stop('CT gehört nicht eindeutig zu dieser Installation.')
     return k,tag
@@ -154,17 +206,7 @@ def setup(c,a,tag):
     if inside(c,'test','-f','/etc/meshchatx/pair.json',ok=False):
         st=guest(c,action='status')
     else:
-        if a.lab:
-            role=a.role;mode='privat';alias='Lab-'+role;endpoint=lan if role=='A' else ''
-            password=sys.stdin.readline().rstrip('\n')
-        else:
-            role=pick('A lädt ein, B nimmt an',['A','B'],a.role)
-            endpoint=host(input('Öffentlicher DNS-Name oder IPv4 von A > ').strip().lower()) if role=='A' else ''
-            alias=input('Dein Anzeigename > ').strip()
-            print('Parallel verbindet zusätzlich mit öffentlichen Knoten. Alias und Chatadresse können sichtbar werden.')
-            mode=pick('Verbindungswege',['privat','parallel'],default='privat')
-            password=getpass.getpass('Webpasswort (12–72 UTF-8-Bytes, Enter erzeugt ein zufälliges Startpasswort) > ')
-            if password and password!=getpass.getpass('Passwort wiederholen > '):raise Stop('Passwörter sind verschieden.')
+        role,endpoint,alias,mode,password=identity(a,lan)
         if password and not 12<=len(password.encode())<=72:raise Stop('Passwortlänge prüfen.')
         st=guest(c,action='init',role=role,alias=alias,mode=mode,password=password,lab=a.lab,endpoint=endpoint)
     if not a.lab and cfg.get('onboot')!='1':run('pct','set',c,'--onboot','1')
@@ -175,7 +217,10 @@ def show(c,st):
     print('Deine Verbindungszeile – nur an die Gegenstelle senden')
     print(st['mine'])
     if st['role']=='A' and not st['lab']:
+        print('Ziel der Einladung',parse(st['mine'])[4]+':'+str(PORT),'(WireGuard, UDP)')
         print(f"LAN-Adresse reservieren. Nur UDP 51942 an {st['ip']} weiterleiten. WAN-Test erforderlich.")
+    if st['role']=='B' and not st['peer']:
+        print('Sende die Zeile MC1|B|… an die einladende Person. Halte deren Zeile MC1|A|… bereit.')
     print('SHA-256 des HTTPS-Zertifikats',st['tls'])
     if st.get('initial'):
         print(f'Startpasswort im Gast. Nur lokal ablesen: pct exec {c} -- cat /root/meshchatx-startpasswort')
@@ -195,9 +240,22 @@ def manage(c,st):
     show(c,st)
     if not st['peer']:
         print('Eine leere Eingabe unterbricht. Später mit derselben Datei und --resume',c,'weiterfahren.')
-        peer=input('Verbindungszeile der Gegenstelle hier einfügen > ').strip()
-        if not peer:return
-        check=code(st['mine'],peer,st['lab'])
+        want=other(st['role'])
+        if want=='B' and not st['lab']:
+            print('Vor der Kopplung kannst du auch privat oder parallel eingeben. Parallel veröffentlicht Alias und Chatadresse.')
+        while True:
+            peer=input(f'Komplette Zeile MC1|{want}|… einfügen > ').strip()
+            if not peer:return
+            if want=='B' and not st['lab'] and peer in ('privat','parallel'):
+                if peer=='parallel' and input('Jetzt öffentlich verbinden? [ja/Nein] > ')!='ja':continue
+                st=guest(c,action='mode',mode=peer)
+                print('Aktiver Modus',st['mode'])
+                continue
+            try:check=code(st['mine'],peer,st['lab'])
+            except ValueError as e:print(e)
+            else:break
+        if want=='A':
+            print('WireGuard-Ziel aus der Einladung',parse(peer,st['lab'])[4]+':'+str(PORT),'(UDP)')
         print('Vollständigen Prüfwert telefonisch vergleichen\n'+check)
         if input('Stimmen alle Gruppen auf beiden Seiten überein? [ja/Nein] > ')!='ja':
             print('Keine Verbindung aktiviert.');return
@@ -220,8 +278,18 @@ def main():
     parser.add_argument('--ct',type=int)
     for k in ('bridge','disk','templates'):parser.add_argument('--'+k)
     parser.add_argument('--role',choices=['A','B'])
+    parser.add_argument('--join',action='store_true',help='Einladung annehmen, privater Schnellstart als B')
+    parser.add_argument('--alias',help='Änderbarer Vorschlag für den Anzeigenamen')
+    parser.add_argument('--hostname',help='Optionaler fester CT-Name beim Erstellen')
     parser.add_argument('--lab',action='store_true',help='Frisches privates Testsystem, kein Autostart, Passwort nur über Pipe')
     a=parser.parse_args()
+    if a.hostname and not re.fullmatch(LABEL,a.hostname):raise Stop('CT-Name mit kleinen Buchstaben, Ziffern und Bindestrich wählen.')
+    if a.alias is not None:a.alias=alias_ok(a.alias)
+    if a.join:
+        if a.role=='A' or a.status is not None or a.resume is not None or a.check:
+            raise Stop('--join ist nur zum Anlegen oder Planen als B vorgesehen.')
+        a.role='B'
+        if not a.plan:a.install=True
     if os.geteuid()!=0 or platform.machine()!='x86_64' or not all(shutil.which(k) for k in ['pct','pvesh','pveam','pvesm','pveversion']):
         raise Stop('Auf dem Proxmox-Knoten als root ausführen. PVE 9, amd64 und Python 3 sind erforderlich.')
     if a.lab and not (a.status or a.resume or (a.install and a.ct and a.bridge and a.disk and a.templates and a.role and not sys.stdin.isatty())):
@@ -248,28 +316,31 @@ def main():
             for s in t:print(s,template(s))
             print('Privates LAN und DHCP vor Ort prüfen. Ein externer Handshake belegt die Erreichbarkeit von UDP 51942.')
             return
-        if not a.ct and sys.stdin.isatty():
+        if not a.ct and not a.join and sys.stdin.isatty():
             c=int(input(f'CT-ID [{n}] > ').strip() or str(n));checkid(c)
         bridge=pick('Vertrauenswürdiges Heimnetz',b,a.bridge)
-        disk=pick('Containerplatte',list(d),a.disk)
-        store=pick('Vorlagen',list(t),a.templates)
+        disk=pick('Containerplatte',list(d),a.disk,'local-lvm' if 'local-lvm' in d else None)
+        store=pick('Vorlagen',list(t),a.templates,'local' if 'local' in t else None)
         settings,dns='ip=dhcp',[]
-        if not a.lab and sys.stdin.isatty() and input('DHCP [Enter] oder feste IP [f] > ').strip()=='f':settings,dns=manual()
+        if not (a.lab or a.join) and sys.stdin.isatty() and input('DHCP [Enter] oder feste IP [f] > ').strip()=='f':settings,dns=manual()
         # With Debian 13 ifupdown2, an extra inet6 manual stanza can
         # start a blocking DHCPv6 request alongside IPv4 DHCP.
         net='name=eth0,type=veth,bridge='+bridge+',firewall=1,'+settings
-        print(f'CT {c} · {guestname(c,a.lab)} · unprivilegiert · Debian 13 · 2 CPU · 2 GiB RAM · 8 GiB auf {disk}\n{net}\n{store} · {template(store)}')
+        name=a.hostname or guestname(c,a.lab)
+        if a.join:print('Einladung annehmen · B · DHCP · privat · keine eigene Domain erforderlich')
+        print(f'CT {c} · {name} · unprivilegiert · Debian 13 · 2 CPU · 2 GiB RAM · 8 GiB auf {disk}\n{net}\n{store} · {template(store)}')
         if a.plan:return
         if not a.lab:
-            print('A braucht einen erreichbaren UDP-Port 51942. B verbindet ausgehend. Keine Änderungen am Router.')
+            if not a.join:print('A braucht einen erreichbaren UDP-Port 51942. B verbindet ausgehend. Keine Änderungen am Router.')
             if input('Ist dieses Netz das vertrauenswürdige LAN? Zum Anlegen genau JA eingeben > ')!='JA':
                 print('Abgebrochen. Kein neuer Container.');return
         image=template(store,True)
         checkid(c)
         kind='lab' if a.lab else 'node'
         tag='mcx-'+kind+'-v1-'+secrets.token_hex(16)
+        if a.hostname:tag='mcx-'+kind+'-v2-'+secrets.token_hex(16)+'-'+name
         print('Anlagekennung',tag,flush=True)
-        run('pct','create',c,image,'--hostname',guestname(c,a.lab),'--description',tag,'--unprivileged','1',
+        run('pct','create',c,image,'--hostname',name,'--description',tag,'--unprivileged','1',
             '--memory','2048','--cores','2','--rootfs',disk+':8','--cmode','tty','--onboot','0','--net0',net,*dns,timeout=480,stream=True)
         created=c
         st=setup(c,a,tag)
