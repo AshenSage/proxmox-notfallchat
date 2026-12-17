@@ -1,0 +1,29 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+test "$(dpkg --print-architecture)" = amd64
+. /etc/os-release
+test "$ID:$VERSION_ID" = debian:13
+systemctl mask --now ssh.service ssh.socket
+passwd -l root >/dev/null
+cat >/etc/sysctl.d/90-meshchatx.conf <<'SYS'
+net.ipv4.ip_forward=0
+net.ipv6.conf.all.forwarding=0
+SYS
+sysctl -q -p /etc/sysctl.d/90-meshchatx.conf
+apt-get -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update
+apt-get -y --no-install-recommends install python3-venv curl wireguard-tools nftables ca-certificates iproute2 openssl libopus0 libogg0 libcodec2-1.2 libsodium23 libasound2t64 libportaudio2 libsndfile1
+if ! id meshchatx >/dev/null 2>&1; then
+    useradd --system --user-group --home-dir /var/lib/meshchatx --create-home --shell /usr/sbin/nologin meshchatx
+fi
+test "$(id -u meshchatx)" -gt 0
+chmod 0700 /var/lib/meshchatx
+install -d -m 0755 /etc/meshchatx
+cd /opt/meshchatx
+python3 -m venv venv
+venv/bin/python -I -m pip --isolated install --no-cache-dir --disable-pip-version-check --only-binary=:all: --require-hashes -q -r dependent.lock
+venv/bin/python -I -m pip --isolated check
+systemctl daemon-reload
+test ! -e /etc/meshchatx/pair.json
+touch /opt/meshchatx/ready

@@ -1,0 +1,8 @@
+[Unit]
+Description=Check local MeshChatX links and DDNS
+[Timer]
+OnBootSec=12
+OnUnitInactiveSec=30
+AccuracySec=2
+[Install]
+WantedBy=timers.target

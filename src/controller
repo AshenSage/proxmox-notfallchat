@@ -1,0 +1,10 @@
+[Unit]
+Description=MeshChatX bootstrap and link supervision
+Wants=network-online.target
+After=network-online.target nftables.service
+Requires=nftables.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /opt/meshchatx/guest.py tick
+TimeoutStartSec=75
+UMask=0077

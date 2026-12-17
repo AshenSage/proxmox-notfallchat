@@ -1,0 +1,24 @@
+[Unit]
+Description=MeshChatX private LAN interface
+After=network-online.target nftables.service
+Wants=network-online.target
+Requires=nftables.service
+StartLimitIntervalSec=180
+StartLimitBurst=8
+[Service]
+Type=simple
+User=meshchatx
+Group=meshchatx
+WorkingDirectory=/var/lib/meshchatx
+Environment=HOME=/var/lib/meshchatx
+Environment=OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/meshchatx/venv/bin/python -I -B /opt/meshchatx/app.py serve
+Restart=on-failure
+RestartSec=8
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+[Install]
+WantedBy=multi-user.target
