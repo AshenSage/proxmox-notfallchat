@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.log
+*.key
+*.pem
+*.env
+*.token
+*.db*
+.env
+pair.json
+meshchatx-startpasswort
